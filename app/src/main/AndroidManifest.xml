@@ -44,6 +44,7 @@
         </activity>
             
         <activity android:name=".TareasActivity" android:exported="false" />
+        <activity android:name=".ExtractorPdfActivity" android:exported="false" />
         <receiver android:name=".TareaAlarmReceiver" android:exported="false" />
 
         <activity

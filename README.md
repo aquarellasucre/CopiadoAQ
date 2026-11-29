@@ -183,3 +183,15 @@ La pantalla **Tareas de hoy** ahora muestra también las tareas sin completar de
 Editar una tarea atrasada conserva su fecha original, por lo que no se reinicia artificialmente el contador de atraso. Al marcarla como completada, se quita de la lista de pendientes atrasados.
 
 La pantalla usa tema claro, fondo de trabajo suave, tarjetas compactas y barra de estado blanca con iconos oscuros, respetando el área segura del sistema Android.
+
+
+## Módulo Imágenes PDF (offline)
+
+Se añadió `ExtractorPdfActivity`, accesible desde Plantillas de mensajes mediante **Extraer imágenes de PDF (offline)**. Selecciona un PDF del almacenamiento usando el selector de Android; el archivo se procesa localmente con PDFBox-Android. Se buscan imágenes XObject en los recursos de páginas y formularios, se deduplican por contenido y se muestran con casilla de selección.
+
+- **Guardar PNG**: exporta la imagen decodificada con transparencia cuando la fuente la conserva. No es una copia byte-a-byte del stream original del PDF.
+- **Guardar JPG · fondo blanco**: aplana transparencia sobre blanco y exporta JPEG con calidad 100.
+- Destino: `Pictures/CopiarAQ PDF` (visible en Galería/archivos).
+- El PDF y los temporales permanecen en la caché local de la app. No hay transmisión ni uso de Internet en este módulo.
+
+Limitación inicial: los PDF que dibujan productos mediante vectores, recortes de página o imágenes no incrustadas como XObject no se detectan en este MVP; el siguiente paso sería incorporar renderizado de páginas y recorte manual/inteligente.

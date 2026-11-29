@@ -109,6 +109,15 @@ class PlantillasActivity : Activity() {
         }
         principal.addView(tareas)
 
+        val extractorPdf = Button(this).apply {
+            text = "Extraer imágenes de PDF (offline)"
+            isAllCaps = false
+            setOnClickListener {
+                startActivity(android.content.Intent(this@PlantillasActivity, ExtractorPdfActivity::class.java))
+            }
+        }
+        principal.addView(extractorPdf)
+
         val categorias = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
