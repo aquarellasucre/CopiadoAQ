@@ -1,0 +1,212 @@
+package bo.aquarella.copiar
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDResources
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.rendering.PDFRenderer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+/** Extractor PDF offline: búsqueda de texto, imágenes por página y guardado personalizado. */
+class ExtractorPdfActivity : Activity() {
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val PICK_PDF = 8101
+    private lateinit var root: LinearLayout
+    private lateinit var panelLista: LinearLayout
+    private lateinit var panelContenido: LinearLayout
+    private lateinit var estado: TextView
+    private lateinit var progreso: ProgressBar
+    private lateinit var btnTodas: CheckBox
+    private lateinit var btnGuardarPng: Button
+    private lateinit var btnGuardarJpg: Button
+    private lateinit var inputBuscar: EditText
+    private lateinit var panelResultados: LinearLayout
+    private lateinit var previewPagina: ImageView
+    private lateinit var previewImagen: ImageView
+    private lateinit var textoPreviewPagina: TextView
+    private lateinit var textoPreviewImagen: TextView
+    private var bitmapPaginaPreview: Bitmap? = null
+    private var registros = mutableListOf<ImagenPdf>()
+    private var paginasTexto = mutableListOf<ResultadoTexto>()
+    private var paginaFiltro: Int? = null
+    private var nombrePdf = "documento"
+    private var carpetaTrabajo: File? = null
+
+    data class ImagenPdf(val archivo: File, val numero: Int, val ancho: Int, val alto: Int, val paginas: MutableSet<Int>)
+    data class ResultadoTexto(val pagina: Int, val fragmento: String)
+
+    override fun onDestroy() { activityScope.cancel(); super.onDestroy() }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); PDFBoxResourceLoader.init(applicationContext); construirVista() }
+
+    private fun construirVista() {
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(12)); setBackgroundColor(Color.rgb(250,250,250)) }
+        // Respetar las barras del sistema: evita que el extractor quede debajo de status/nav bar.
+        val paddingLeft = root.paddingLeft
+        val paddingTop = root.paddingTop
+        val paddingRight = root.paddingRight
+        val paddingBottom = root.paddingBottom
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(
+                paddingLeft + insets.systemWindowInsetLeft,
+                paddingTop + insets.systemWindowInsetTop,
+                paddingRight + insets.systemWindowInsetRight,
+                paddingBottom + insets.systemWindowInsetBottom
+            )
+            insets
+        }
+        window.statusBarColor = Color.rgb(250, 250, 250)
+        window.navigationBarColor = Color.rgb(250, 250, 250)
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+        root.addView(TextView(this).apply { text="Buscar y extraer imágenes PDF"; textSize=21f; setTextColor(Color.rgb(25,25,25)); setTypeface(null,android.graphics.Typeface.BOLD) })
+        root.addView(TextView(this).apply { text="Todo se procesa localmente. Busca por código o descripción, elige la página y la imagen."; textSize=13f; setTextColor(Color.DKGRAY); setPadding(0,dp(4),0,dp(8)) })
+        root.addView(Button(this).apply { text="Seleccionar PDF del dispositivo"; isAllCaps=false; setOnClickListener { elegirPdf() } })
+        inputBuscar=EditText(this).apply { hint="Código o descripción (ej. 66110874)"; setSingleLine(true); textSize=15f }
+        root.addView(inputBuscar)
+        root.addView(Button(this).apply { text="Buscar texto en el PDF"; isAllCaps=false; setOnClickListener { buscarTexto() } })
+        panelResultados=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        root.addView(panelResultados)
+        estado=TextView(this).apply { text="Selecciona un PDF para empezar."; textSize=13f; setTextColor(Color.DKGRAY); setPadding(0,dp(7),0,dp(4)) }
+        root.addView(estado)
+        progreso=ProgressBar(this).apply { visibility=View.GONE }; root.addView(progreso)
+        btnTodas=CheckBox(this).apply { text="Seleccionar todas las imágenes mostradas"; visibility=View.GONE; setOnCheckedChangeListener { _, checked -> registrosVisibles().forEach { (itemView(it) as? CheckBox)?.isChecked=checked } } }
+        root.addView(btnTodas)
+        panelLista=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        panelContenido=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(8)) }
+        previewPagina=ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.rgb(238,238,238)); visibility=View.GONE; contentDescription="Vista previa de la página PDF" }
+        textoPreviewPagina=TextView(this).apply { text="Vista previa de la página encontrada"; textSize=14f; setTextColor(Color.DKGRAY); setPadding(0,dp(6),0,dp(3)); visibility=View.GONE }
+        previewImagen=ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.WHITE) }
+        textoPreviewImagen=TextView(this).apply { text="Vista previa de la imagen seleccionada"; textSize=14f; setTextColor(Color.DKGRAY); setPadding(0,dp(8),0,dp(3)); visibility=View.GONE }
+        previewImagen.visibility=View.GONE
+        panelContenido.addView(textoPreviewPagina); panelContenido.addView(previewPagina,LinearLayout.LayoutParams(-1,dp(210)))
+        panelContenido.addView(textoPreviewImagen); panelContenido.addView(previewImagen,LinearLayout.LayoutParams(-1,dp(210)))
+        panelContenido.addView(TextView(this).apply{text="Imágenes de esta página · toca para previsualizar y marcar";textSize=13f;setTextColor(Color.DKGRAY);setPadding(0,dp(8),0,dp(4))})
+        panelContenido.addView(panelLista)
+        val scroll=ScrollView(this).apply { isFillViewport=false }; scroll.addView(panelContenido,ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT)); root.addView(scroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
+        btnGuardarPng=Button(this).apply { text="Guardar seleccionadas · PNG sin pérdida"; isAllCaps=false; isEnabled=false; setOnClickListener { dialogoGuardar(false) } }
+        btnGuardarJpg=Button(this).apply { text="Guardar seleccionadas · JPEG fondo blanco"; isAllCaps=false; isEnabled=false; setOnClickListener { dialogoGuardar(true) } }
+        root.addView(btnGuardarPng); root.addView(btnGuardarJpg); setContentView(root)
+        root.requestApplyInsets()
+    }
+
+    private fun elegirPdf(){ val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="application/pdf"; putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/pdf")) }; startActivityForResult(intent,PICK_PDF) }
+    @Deprecated("SAF callback")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){ super.onActivityResult(requestCode,resultCode,data); if(requestCode!=PICK_PDF||resultCode!=RESULT_OK||data?.data==null)return; val uri=data.data!!; try{contentResolver.takePersistableUriPermission(uri,data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))}catch(_:Exception){}; procesarPdf(uri) }
+
+    private fun procesarPdf(uri:Uri){
+        progreso.visibility=View.VISIBLE; botones(false); panelLista.removeAllViews(); panelResultados.removeAllViews(); registros.clear(); paginasTexto.clear(); paginaFiltro=null; estado.text="Analizando PDF y extrayendo imágenes…"
+        activityScope.launch {
+            val result=withContext(Dispatchers.IO){ try{
+                val meta=contentResolver.query(uri,arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),null,null,null); val display=meta?.use{if(it.moveToFirst())it.getString(0) else null}?:"documento.pdf"
+                nombrePdf=display.substringBeforeLast('.',display).replace(Regex("[^A-Za-z0-9_-]"),"_").take(50).ifBlank{"PDF"}
+                val work=File(cacheDir,"pdf_extract_${System.currentTimeMillis()}").apply{mkdirs()}; carpetaTrabajo=work
+                val source=File(work,"source.pdf"); contentResolver.openInputStream(uri)?.use{input->source.outputStream().use{input.copyTo(it)}} ?: throw Exception("No se pudo abrir el PDF")
+                val images=mutableListOf<ImagenPdf>(); val seenForms=HashSet<Int>(); val seenHashes=HashMap<String,ImagenPdf>()
+                PDDocument.load(source).use{doc-> for(p in 0 until doc.numberOfPages){ val res=doc.getPage(p).resources?:continue; scanResources(res,p+1,images,work,seenForms,seenHashes) } }
+                images
+            }catch(e:Exception){e} }
+            progreso.visibility=View.GONE
+            if(result is Exception){estado.text="Error al procesar el archivo."; AlertDialog.Builder(this@ExtractorPdfActivity).setTitle("No se pudo analizar el PDF").setMessage(result.localizedMessage?:result.javaClass.simpleName).setPositiveButton("OK",null).show()}
+            else { registros=(result as List<ImagenPdf>).toMutableList(); estado.text="${registros.size} imágenes únicas extraídas · $nombrePdf. Puedes buscar texto o explorar todas."; mostrarRegistros(); botones(registros.isNotEmpty()) }
+        }
+    }
+
+    private fun scanResources(resources:PDResources,page:Int,output:MutableList<ImagenPdf>,work:File,seenForms:MutableSet<Int>,seenHashes:MutableMap<String,ImagenPdf>){
+        for(name in resources.xObjectNames){ try{ val xo=resources.getXObject(name); when(xo){ is PDImageXObject->{ val bitmap=xo.image?:continue; val tmp=File(work,"scan_${System.nanoTime()}.png"); FileOutputStream(tmp).use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}; val hash=tmp.inputStream().use{stream->val md=java.security.MessageDigest.getInstance("SHA-256"); val b=ByteArray(8192); while(true){val n=stream.read(b);if(n<=0)break;md.update(b,0,n)};md.digest().joinToString(""){ "%02x".format(it)} }; val existing=seenHashes[hash]; if(existing!=null){existing.paginas.add(page);tmp.delete()}else{val dest=File(work,"img_${output.size+1}.png");tmp.renameTo(dest);val rec=ImagenPdf(dest,output.size+1,bitmap.width,bitmap.height,mutableSetOf(page));output.add(rec);seenHashes[hash]=rec} }
+                is PDFormXObject->{val id=System.identityHashCode(xo);if(seenForms.add(id))xo.resources?.let{scanResources(it,page,output,work,seenForms,seenHashes)} }
+            }}catch(_:Exception){} }
+    }
+
+    private fun buscarTexto(){ val q=inputBuscar.text.toString().trim(); if(q.isBlank()){Toast.makeText(this,"Escribe un código o descripción para buscar",Toast.LENGTH_SHORT).show();return}; val workFolder=carpetaTrabajo ?: return; val source=File(workFolder,"source.pdf"); if(!source.exists()){Toast.makeText(this,"Primero selecciona un PDF",Toast.LENGTH_SHORT).show();return}; progreso.visibility=View.VISIBLE; panelResultados.removeAllViews(); panelLista.removeAllViews(); paginaFiltro=null
+        activityScope.launch{ val result=withContext(Dispatchers.IO){try{val matches=mutableListOf<ResultadoTexto>();PDDocument.load(source).use{doc->for(p in 0 until doc.numberOfPages){val stripper=PDFTextStripper().apply{startPage=p+1;endPage=p+1};val text=stripper.getText(doc);if(text.contains(q,ignoreCase=true)){val line=text.lines().firstOrNull{it.contains(q,ignoreCase=true)}?.trim().orEmpty();matches.add(ResultadoTexto(p+1,line.take(130)))} }};matches}catch(e:Exception){e} }; progreso.visibility=View.GONE
+            if(result is Exception){estado.text="No se pudo buscar el texto";Toast.makeText(this@ExtractorPdfActivity,result.localizedMessage?:"Error",Toast.LENGTH_LONG).show()}else{paginasTexto=(result as List<ResultadoTexto>).toMutableList();panelResultados.removeAllViews();if(paginasTexto.isEmpty()){estado.text="No se encontraron coincidencias para ‘$q’.";mostrarRegistros()}else{estado.text="${paginasTexto.size} coincidencia(s). Toca un resultado para mostrar imágenes de esa página.";paginasTexto.forEach{res->panelResultados.addView(Button(this@ExtractorPdfActivity).apply{text="Página ${res.pagina} · ${res.fragmento.ifBlank{q}}";isAllCaps=false;setOnClickListener{paginaFiltro=res.pagina;mostrarRegistros();val vinculadas=registrosVisibles();estado.text="Página ${res.pagina}: ${vinculadas.size} imágenes vinculadas.";previewPagina.setImageDrawable(null);previewImagen.setImageDrawable(null);textoPreviewPagina.text="Cargando vista de página…";textoPreviewImagen.text="Cargando imagen…";mostrarVistaPagina(res.pagina);if(vinculadas.isNotEmpty()){mostrarPreviewImagen(vinculadas.first())}else{previewImagen.setImageDrawable(null);textoPreviewImagen.text="Esta página no contiene imágenes extraíbles vinculadas."};panelContenido.post{panelContenido.parent?.let{(it as? ScrollView)?.smoothScrollTo(0,0)}}}})} } } }
+    }
+
+    private fun registrosVisibles():List<ImagenPdf> = paginaFiltro?.let{p->registros.filter{p in it.paginas}}?:registros
+    private fun mostrarRegistros(){
+        panelLista.removeAllViews()
+        val list=registrosVisibles()
+        btnTodas.visibility=if(list.isEmpty())View.GONE else View.VISIBLE
+        btnTodas.isChecked=false
+        val mostrarPreview=paginaFiltro!=null
+        textoPreviewPagina.visibility=if(mostrarPreview)View.VISIBLE else View.GONE
+        previewPagina.visibility=if(mostrarPreview)View.VISIBLE else View.GONE
+        textoPreviewImagen.visibility=if(mostrarPreview)View.VISIBLE else View.GONE
+        previewImagen.visibility=if(mostrarPreview)View.VISIBLE else View.GONE
+        list.forEach{item->
+            val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),dp(5),dp(6),dp(5));setBackgroundColor(Color.WHITE)}
+            val check=CheckBox(this).apply{isChecked=false;tag=item;setOnClickListener{if(isChecked)mostrarPreviewImagen(item)}}
+            val thumb=ImageView(this).apply{setImageBitmap(decodeThumb(item.archivo));scaleType=ImageView.ScaleType.CENTER_CROP;setOnClickListener{mostrarPreviewImagen(item)}}
+            row.addView(check,LinearLayout.LayoutParams(dp(40),dp(44)))
+            row.addView(thumb,LinearLayout.LayoutParams(dp(68),dp(68)))
+            val info=TextView(this).apply{text="Imagen ${item.numero}\nPáginas ${item.paginas.sorted().joinToString()} · ${item.ancho}×${item.alto}px";textSize=12.5f;setTextColor(Color.rgb(35,35,35));setPadding(dp(8),0,0,0)}
+            row.addView(info,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
+            row.setOnClickListener{mostrarPreviewImagen(item)}
+            panelLista.addView(row)
+            panelLista.addView(View(this).apply{setBackgroundColor(Color.rgb(232,232,232))},LinearLayout.LayoutParams(-1,dp(1)))
+        }
+        btnGuardarPng.isEnabled=list.isNotEmpty();btnGuardarJpg.isEnabled=list.isNotEmpty()
+    }
+    private fun mostrarVistaPagina(pagina:Int){
+        val work=carpetaTrabajo?:return
+        val pdf=File(work,"source.pdf")
+        activityScope.launch{
+            val bitmap=withContext(Dispatchers.IO){try{PDDocument.load(pdf).use{doc->PDFRenderer(doc).renderImageWithDPI(pagina-1,90f)}}catch(_:Exception){null}}
+            if(paginaFiltro==pagina){bitmapPaginaPreview=bitmap;previewPagina.setImageBitmap(bitmap);textoPreviewPagina.text=if(bitmap!=null)"Vista previa del PDF · Página $pagina" else "No se pudo renderizar la página $pagina"}
+        }
+    }
+    private fun mostrarPreviewImagen(item:ImagenPdf){
+        val bitmap=BitmapFactory.decodeFile(item.archivo.absolutePath)
+        previewImagen.setImageBitmap(bitmap)
+        textoPreviewImagen.text="Vista previa · Imagen ${item.numero} · ${item.ancho}×${item.alto}px · Páginas ${item.paginas.sorted().joinToString()}"
+        itemView(item)?.let{(it as? CheckBox)?.isChecked=true}
+    }
+    private fun itemView(item:ImagenPdf):View?{for(i in 0 until panelLista.childCount){val row=panelLista.getChildAt(i) as? LinearLayout?:continue;val c=row.getChildAt(0) as? CheckBox;if(c?.tag===item)return c};return null}
+    private fun decodeThumb(file:File):Bitmap?=BitmapFactory.decodeFile(file.absolutePath,BitmapFactory.Options().apply{inSampleSize=4})
+    private fun selected():List<ImagenPdf> = registrosVisibles().filter{(itemView(it) as? CheckBox)?.isChecked==true}
+
+    private fun dialogoGuardar(jpg:Boolean){val chosen=selected();if(chosen.isEmpty()){Toast.makeText(this,"Marca al menos una imagen",Toast.LENGTH_SHORT).show();return};val nameInput=EditText(this).apply{setText(if(chosen.size==1)"${nombrePdf}_img${chosen[0].numero}" else "${nombrePdf}_imagenes");hint="Nombre de archivo (sin extensión)";setSingleLine(true)};AlertDialog.Builder(this).setTitle(if(jpg)"Guardar JPEG con fondo blanco" else "Guardar PNG sin pérdida").setMessage("${chosen.size} imagen(es) seleccionada(s). Si eliges varias, se añadirá un número al nombre.").setView(nameInput).setNegativeButton("Cancelar",null).setPositiveButton("Guardar"){_,_->val prefix=nameInput.text.toString().trim().replace(Regex("[^A-Za-z0-9_-]"),"_").ifBlank{"imagen"};guardar(chosen,prefix,jpg)}.show() }
+    private fun guardar(chosen:List<ImagenPdf>,prefix:String,jpg:Boolean){progreso.visibility=View.VISIBLE;botones(false);activityScope.launch{val saved=withContext(Dispatchers.IO){var count=0;chosen.forEachIndexed{idx,item->try{val bm=BitmapFactory.decodeFile(item.archivo.absolutePath)?:return@forEachIndexed;val fileName=if(chosen.size==1)prefix+(if(jpg)".jpg" else ".png") else "${prefix}_${idx+1}"+(if(jpg)".jpg" else ".png");if(jpg){val white=Bitmap.createBitmap(bm.width,bm.height,Bitmap.Config.ARGB_8888);Canvas(white).apply{drawColor(Color.WHITE);drawBitmap(bm,0f,0f,Paint(Paint.FILTER_BITMAP_FLAG))};guardarMedia(white,fileName,"image/jpeg",true);white.recycle()}else guardarMedia(bm,fileName,"image/png",false);bm.recycle();count++}catch(_:Exception){}};count};progreso.visibility=View.GONE;botones(true);Toast.makeText(this@ExtractorPdfActivity,"$saved imagen(es) guardadas en Pictures/CopiarAQ PDF",Toast.LENGTH_LONG).show()}}
+    private fun botones(enabled:Boolean){btnGuardarPng.isEnabled=enabled;btnGuardarJpg.isEnabled=enabled}
+    private fun guardarMedia(bitmap:Bitmap,filename:String,mime:String,jpg:Boolean){val values=ContentValues().apply{put(MediaStore.Images.Media.DISPLAY_NAME,filename);put(MediaStore.Images.Media.MIME_TYPE,mime);put(MediaStore.Images.Media.RELATIVE_PATH,Environment.DIRECTORY_PICTURES+"/CopiarAQ PDF");put(MediaStore.Images.Media.IS_PENDING,1)};val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:return;contentResolver.openOutputStream(uri)?.use{bitmap.compress(if(jpg)Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,100,it)};values.clear();values.put(MediaStore.Images.Media.IS_PENDING,0);contentResolver.update(uri,values,null,null)}
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+}
