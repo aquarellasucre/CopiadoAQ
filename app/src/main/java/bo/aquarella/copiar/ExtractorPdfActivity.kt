@@ -24,13 +24,15 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.lifecycle.lifecycleScope
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -38,6 +40,7 @@ import java.io.FileOutputStream
 
 /** Extracción de imágenes de PDF completamente local. */
 class ExtractorPdfActivity : Activity() {
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val PICK_PDF = 8101
     private lateinit var root: LinearLayout
     private lateinit var panelLista: LinearLayout
@@ -51,6 +54,11 @@ class ExtractorPdfActivity : Activity() {
     private var carpetaTrabajo: File? = null
 
     data class ImagenPdf(val archivo: File, val pagina: Int, val numero: Int, val ancho: Int, val alto: Int)
+
+    override fun onDestroy() {
+        activityScope.cancel()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,7 +154,7 @@ class ExtractorPdfActivity : Activity() {
         panelLista.removeAllViews()
         registros.clear()
         estado.text = "Analizando PDF…"
-        lifecycleScope.launch {
+        activityScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
                     val meta = contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
@@ -267,7 +275,7 @@ class ExtractorPdfActivity : Activity() {
         progreso.visibility = View.VISIBLE
         btnJpg.isEnabled = false
         btnOriginal.isEnabled = false
-        lifecycleScope.launch {
+        activityScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 var count = 0
                 selected.forEach { img ->
