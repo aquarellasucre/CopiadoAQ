@@ -10,6 +10,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url "https://maven.ghostscript.com" }
     }
 }
 rootProject.name = "CopiarAQ"

@@ -202,7 +202,7 @@ class ExtractorPdfActivity : Activity() {
     }
 
     /**
-     * Extracción de imagen autónoma siguiendo el comportamiento del notebook PyMuPDF:
+     * Extracción de imagen XObject usando PDFBox (en transición al extractor MuPDF nativo):
      * JPEG/JPX se conservan desde el filtro comprimido; otros filtros se decodifican
      * y se reconstruyen como PNG lossless. El Bitmap solo se usa para la vista previa
      * o para la reconstrucción PNG de formatos que no son archivos autónomos.
@@ -223,69 +223,12 @@ class ExtractorPdfActivity : Activity() {
                                 val bytes = xo.createInputStream(listOf(COSName.JPX_DECODE.name)).use { it.readBytes() }
                                 bytes to ("jpx" to "image/jp2")
                             }
-else -> {
-
-    try {
-
-        // Intentar recuperar el stream PDF original.
-        val rawBytes = xo.createInputStream().use {
-            it.readBytes()
-        }
-
-        if (rawBytes.isNotEmpty()) {
-
-            rawBytes to ("bin" to "application/octet-stream")
-
-        } else {
-
-            val decoded = xo.image
-                ?: throw Exception("No se pudo decodificar imagen")
-
-            val buffer = ByteArrayOutputStream()
-
-            val ok = decoded.compress(
-                Bitmap.CompressFormat.PNG,
-                100,
-                buffer
-            )
-
-            if (!ok) {
-                throw Exception(
-                    "No se pudo reconstruir PNG"
-                )
-            }
-
-            buffer.toByteArray() to (
-                "png" to "image/png"
-            )
-        }
-
-    } catch (_: Exception) {
-
-        val decoded = xo.image
-            ?: throw Exception(
-                "No se pudo decodificar imagen"
-            )
-
-        val buffer = ByteArrayOutputStream()
-
-        val ok = decoded.compress(
-            Bitmap.CompressFormat.PNG,
-            100,
-            buffer
-        )
-
-        if (!ok) {
-            throw Exception(
-                "No se pudo reconstruir PNG"
-            )
-        }
-
-        buffer.toByteArray() to (
-            "png" to "image/png"
-        )
-    }
-}
+                            else -> {
+                                val decoded = xo.image ?: throw Exception("No se pudo decodificar imagen")
+                                val buffer = ByteArrayOutputStream()
+                                if (!decoded.compress(Bitmap.CompressFormat.PNG, 100, buffer)) throw Exception("No se pudo reconstruir PNG")
+                                buffer.toByteArray() to ("png" to "image/png")
+                            }
                         }
                         val imageBytes = extracted.first
                         val ext = extracted.second.first
@@ -306,22 +249,9 @@ else -> {
                             val preview = File(work, "preview_${num}.png")
                             val decodedPreview = xo.image
                             if (decodedPreview != null) {
-                                FileOutputStream(preview).use { when(ext){
-    "jpg","jpeg","png" -> {
-        dest.copyTo(
-            preview,
-            overwrite = true
-        )
-    }
-
-    else -> {
-        decodedPreview.compress(
-            Bitmap.CompressFormat.PNG,
-            100,
-            it
-        )
-    }
-} }
+                                FileOutputStream(preview).use { out ->
+                                    decodedPreview.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                }
                             } else preview.writeBytes(byteArrayOf())
                             val meta = listOf(
                                 "PDF Image XObject",
@@ -353,9 +283,36 @@ else -> {
         }
     }
 
-    private fun buscarTexto(){ val q=inputBuscar.text.toString().trim(); if(q.isBlank()){Toast.makeText(this,"Escribe un código o descripción para buscar",Toast.LENGTH_SHORT).show();return}; val workFolder=carpetaTrabajo ?: return; val source=File(workFolder,"source.pdf"); if(!source.exists()){Toast.makeText(this,"Primero selecciona un PDF",Toast.LENGTH_SHORT).show();return}; progreso.visibility=View.VISIBLE; panelResultados.removeAllViews(); panelLista.removeAllViews(); paginaFiltro=null
-        activityScope.launch{ val result=withContext(Dispatchers.IO){try{val matches=mutableListOf<ResultadoTexto>();PDDocument.load(source).use{doc->for(p in 0 until doc.numberOfPages){val stripper=PDFTextStripper().apply{startPage=p+1;endPage=p+1};val text=stripper.getText(doc);if(text.contains(q,ignoreCase=true)){val line=text.lines().firstOrNull{it.contains(q,ignoreCase=true)}?.trim().orEmpty();matches.add(ResultadoTexto(p+1,line.take(130)))} }};matches}catch(e:Exception){e} }; progreso.visibility=View.GONE
-            if(result is Exception){estado.text="No se pudo buscar el texto";Toast.makeText(this@ExtractorPdfActivity,result.localizedMessage?:"Error",Toast.LENGTH_LONG).show()}else{paginasTexto=(result as List<ResultadoTexto>).toMutableList();panelResultados.removeAllViews();if(paginasTexto.isEmpty()){estado.text="No se encontraron coincidencias para ‘$q’.";mostrarRegistros()}else{estado.text="${paginasTexto.size} coincidencia(s). Toca un resultado para mostrar imágenes de esa página.";paginasTexto.forEach{res->panelResultados.addView(Button(this@ExtractorPdfActivity).apply{text="Página ${res.pagina} · ${res.fragmento.ifBlank{q}}";isAllCaps=false;setOnClickListener{paginaFiltro=res.pagina;mostrarRegistros();val vinculadas=registrosVisibles();estado.text="Página ${res.pagina}: ${vinculadas.size} imágenes vinculadas.";previewPagina.setImageDrawable(null);previewImagen.setImageDrawable(null);textoPreviewPagina.text="Cargando vista de página…";textoPreviewImagen.text="Cargando imagen…";mostrarVistaPagina(res.pagina);if(vinculadas.isNotEmpty()){seleccionarUnaImagen(vinculadas.first())}else{previewImagen.setImageDrawable(null);textoPreviewImagen.text="Esta página no contiene imágenes extraíbles vinculadas."};panelContenido.post{panelContenido.parent?.let{(it as? ScrollView)?.smoothScrollTo(0,0)}}}})} } } }
+    private fun buscarTexto(){
+        val q=inputBuscar.text.toString().trim()
+        if(q.isBlank()){Toast.makeText(this,"Escribe un código o descripción para buscar",Toast.LENGTH_SHORT).show();return}
+        val workFolder=carpetaTrabajo ?: return
+        val source=File(workFolder,"source.pdf")
+        if(!source.exists()){Toast.makeText(this,"Primero selecciona un PDF",Toast.LENGTH_SHORT).show();return}
+        progreso.visibility=View.VISIBLE; panelResultados.removeAllViews(); panelLista.removeAllViews(); paginaFiltro=null
+        activityScope.launch {
+            val result=withContext(Dispatchers.IO){try{MuPdfEngine.searchText(source,q).map{ResultadoTexto(it.first,it.second)}}catch(e:Exception){e}}
+            progreso.visibility=View.GONE
+            if(result is Exception){estado.text="No se pudo buscar el texto";Toast.makeText(this@ExtractorPdfActivity,result.localizedMessage?:"Error",Toast.LENGTH_LONG).show()}
+            else{
+                paginasTexto=(result as List<ResultadoTexto>).toMutableList();panelResultados.removeAllViews()
+                if(paginasTexto.isEmpty()){estado.text="No se encontraron coincidencias para ‘$q’.";mostrarRegistros()}
+                else{
+                    estado.text="${paginasTexto.size} coincidencia(s). Toca un resultado para mostrar imágenes de esa página."
+                    paginasTexto.forEach{res->panelResultados.addView(Button(this@ExtractorPdfActivity).apply{
+                        text="Página ${res.pagina} · ${res.fragmento.ifBlank{q}}";isAllCaps=false
+                        setOnClickListener{
+                            paginaFiltro=res.pagina;mostrarRegistros();val vinculadas=registrosVisibles()
+                            estado.text="Página ${res.pagina}: ${vinculadas.size} imágenes vinculadas."
+                            previewPagina.setImageDrawable(null);previewImagen.setImageDrawable(null);textoPreviewPagina.text="Cargando vista de página…";textoPreviewImagen.text="Cargando imagen…"
+                            mostrarVistaPagina(res.pagina)
+                            if(vinculadas.isNotEmpty())seleccionarUnaImagen(vinculadas.first()) else {previewImagen.setImageDrawable(null);textoPreviewImagen.text="Esta página no contiene imágenes extraíbles vinculadas."}
+                            panelContenido.post{panelContenido.parent?.let{(it as? ScrollView)?.smoothScrollTo(0,0)}}
+                        }
+                    })}
+                }
+            }
+        }
     }
 
     private fun registrosVisibles():List<ImagenPdf> = paginaFiltro?.let{p->registros.filter{p in it.paginas}}?:registros
@@ -387,8 +344,11 @@ else -> {
         val work=carpetaTrabajo?:return
         val pdf=File(work,"source.pdf")
         activityScope.launch{
-            val bitmap=withContext(Dispatchers.IO){try{PDDocument.load(pdf).use{doc->PDFRenderer(doc).renderImageWithDPI(pagina-1,220f)}}catch(_:Exception){null}}
-            if(paginaFiltro==pagina){bitmapPaginaPreview=bitmap;previewPagina.setImageBitmap(bitmap);previewPagina.scaleX=1f;previewPagina.scaleY=1f;previewPagina.translationX=0f;previewPagina.translationY=0f;textoPreviewPagina.text=if(bitmap!=null)"Página $pagina · pellizca para zoom · toca para recorrer imágenes" else "No se pudo renderizar la página $pagina"}
+            val bitmap=withContext(Dispatchers.IO){try{
+                val rendered=File(work,"page_${pagina}_mupdf.png")
+                if(MuPdfEngine.renderPage(pdf,pagina-1,rendered,200f)) BitmapFactory.decodeFile(rendered.absolutePath) else null
+            }catch(e:Exception){android.util.Log.e("CopiarAQ-MuPDF","Render página $pagina falló",e);null}}
+            if(paginaFiltro==pagina){bitmapPaginaPreview=bitmap;previewPagina.setImageBitmap(bitmap);previewPagina.scaleX=1f;previewPagina.scaleY=1f;previewPagina.translationX=0f;previewPagina.translationY=0f;textoPreviewPagina.text=if(bitmap!=null)"Página $pagina · MuPDF · pellizca para zoom · toca para recorrer imágenes" else "No se pudo renderizar la página $pagina"}
         }
     }
     private fun seleccionarUnaImagen(item:ImagenPdf){
