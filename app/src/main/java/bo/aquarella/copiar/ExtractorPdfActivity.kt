@@ -36,6 +36,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSNumber
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.rendering.PDFRenderer
@@ -511,7 +512,11 @@ class ExtractorPdfActivity : Activity() {
                 var ma = (Color.red(mp) * 299 + Color.green(mp) * 587 + Color.blue(mp) * 114 + 500) / 1000
                 // El PDF puede definir un rango Decode invertido [1 0] para la máscara.
                 val decode = softMask.cosObject.getCOSArray(COSName.DECODE)
-                if (decode != null && decode.size() >= 2 && decode.getFloat(0) > decode.getFloat(1)) ma = 255 - ma
+                if (decode != null && decode.size() >= 2) {
+                    val d0 = (decode.get(0) as? COSNumber)?.floatValue()
+                    val d1 = (decode.get(1) as? COSNumber)?.floatValue()
+                    if (d0 != null && d1 != null && d0 > d1) ma = 255 - ma
+                }
                 val bp = basePixels[i]
                 val oldAlpha = Color.alpha(bp)
                 val alpha = (oldAlpha * ma + 127) / 255
