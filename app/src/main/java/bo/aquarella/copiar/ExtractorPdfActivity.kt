@@ -223,21 +223,69 @@ class ExtractorPdfActivity : Activity() {
                                 val bytes = xo.createInputStream(listOf(COSName.JPX_DECODE.name)).use { it.readBytes() }
                                 bytes to ("jpx" to "image/jp2")
                             }
-                            else -> {
-                                // Filtros PDF no producen un archivo PNG por sí solos.
-                                // Decodificar muestras y empaquetar PNG sin pérdida.
-                                val stream =
-                                    xo.createInputStream()
-                                
-                                val rawBytes =
-                                    stream.readBytes()
-                                
-                                stream.close() ?: continue
-                                val buffer = ByteArrayOutputStream()
-                                val ok = decoded.compress(Bitmap.CompressFormat.PNG, 100, buffer)
-                                if (!ok) throw Exception("No se pudo reconstruir PNG")
-                                buffer.toByteArray() to ("png" to "image/png")
-                            }
+else -> {
+
+    try {
+
+        // Intentar recuperar el stream PDF original.
+        val rawBytes = xo.createInputStream().use {
+            it.readBytes()
+        }
+
+        if (rawBytes.isNotEmpty()) {
+
+            rawBytes to ("bin" to "application/octet-stream")
+
+        } else {
+
+            val decoded = xo.image
+                ?: throw Exception("No se pudo decodificar imagen")
+
+            val buffer = ByteArrayOutputStream()
+
+            val ok = decoded.compress(
+                Bitmap.CompressFormat.PNG,
+                100,
+                buffer
+            )
+
+            if (!ok) {
+                throw Exception(
+                    "No se pudo reconstruir PNG"
+                )
+            }
+
+            buffer.toByteArray() to (
+                "png" to "image/png"
+            )
+        }
+
+    } catch (_: Exception) {
+
+        val decoded = xo.image
+            ?: throw Exception(
+                "No se pudo decodificar imagen"
+            )
+
+        val buffer = ByteArrayOutputStream()
+
+        val ok = decoded.compress(
+            Bitmap.CompressFormat.PNG,
+            100,
+            buffer
+        )
+
+        if (!ok) {
+            throw Exception(
+                "No se pudo reconstruir PNG"
+            )
+        }
+
+        buffer.toByteArray() to (
+            "png" to "image/png"
+        )
+    }
+}
                         }
                         val imageBytes = extracted.first
                         val ext = extracted.second.first
@@ -351,7 +399,7 @@ class ExtractorPdfActivity : Activity() {
         mostrarPreviewImagen(item)
     }
     private fun mostrarPreviewImagen(item:ImagenPdf){
-        val bitmap=BitmapFactory.decodeFile(item.preview.absolutePath)
+        val bitmap=BitmapFactory.decodeFile(item.archivo.absolutePath)
         previewImagen.setImageBitmap(bitmap)
         previewImagen.tag=item.numero
         previewImagen.scaleX=1f;previewImagen.scaleY=1f;previewImagen.translationX=0f;previewImagen.translationY=0f
