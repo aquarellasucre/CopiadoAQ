@@ -245,13 +245,15 @@ class ExtractorPdfActivity : Activity() {
                             val num = output.size + 1
                             val dest = File(work, "img_${num}.$ext")
                             if (!tempRaw.renameTo(dest)) { tempRaw.copyTo(dest, overwrite = true); tempRaw.delete() }
-                            // Preview separada; nunca se usa como archivo original JPEG/JPX.
+                            // Preview reconstruida aplicando /SMask como canal alfa.
+                            // Los bytes del archivo original anterior permanecen intactos.
                             val preview = File(work, "preview_${num}.png")
-                            val decodedPreview = xo.image
+                            val decodedPreview = reconstruirPreviewConSoftMask(xo)
                             if (decodedPreview != null) {
                                 FileOutputStream(preview).use { out ->
                                     decodedPreview.compress(Bitmap.CompressFormat.PNG, 100, out)
                                 }
+                                decodedPreview.recycle()
                             } else preview.writeBytes(byteArrayOf())
                             val meta = listOf(
                                 "PDF Image XObject",
@@ -386,22 +388,11 @@ class ExtractorPdfActivity : Activity() {
                                 if (item.extensionFlujo == "pdfraw") guardarTextoMedia(baseName + "_info.txt", item.metadatos)
                             } else errors.add("$fileName: MediaStore rechazó el guardado")
                         } else {
-                            val sourceFile =
-    if (
-        item.extensionFlujo.equals("png", true) ||
-        item.extensionFlujo.equals("jpg", true) ||
-        item.extensionFlujo.equals("jpeg", true)
-    ) {
-        item.archivo
-    } else {
-        item.preview
-    }
-
-val bm =
-    BitmapFactory.decodeFile(
-        sourceFile.absolutePath
-    )
-                                ?: throw Exception("No se pudo abrir la vista previa")
+                            // Para JPEG fondo blanco siempre usamos el preview reconstruido,
+                            // que contiene el alfa aplicado desde /SMask. Nunca usamos el
+                            // stream JPEG original porque este no incluye su máscara PDF.
+                            val bm = BitmapFactory.decodeFile(item.preview.absolutePath)
+                                ?: throw Exception("No se pudo abrir la vista previa reconstruida")
                             val white = createBitmapOnWhite(bm)
                             val ok = guardarMedia(white, baseName + ".jpeg", "image/jpeg", true)
                             white.recycle(); bm.recycle()
@@ -469,75 +460,74 @@ val bm =
         } catch (_: Exception) { contentResolver.delete(uri, null, null); false }
     }
 
-    private fun createBitmapOnWhite(source:Bitmap):Bitmap{
-        val width=source.width
-        val height=source.height
-        val pixels=IntArray(width*height)
-        source.getPixels(pixels,0,width,0,0,width,height)
-
-        // Primero se compone la transparencia sobre blanco, preservando los colores RGB.
-        for(i in pixels.indices){
-            val p=pixels[i]
-            val a=Color.alpha(p)
-            if(a<255){
-                val inv=255-a
-                pixels[i]=Color.rgb(
-                    (Color.red(p)*a+255*inv+127)/255,
-                    (Color.green(p)*a+255*inv+127)/255,
-                    (Color.blue(p)*a+255*inv+127)/255
-                )
-            }else pixels[i]=Color.rgb(Color.red(p),Color.green(p),Color.blue(p))
+    /**
+     * Compone la imagen sobre blanco usando el alfa real. No elimina fondos por
+     * similitud de color ni realiza flood-fill: así se conservan las sombras suaves.
+     */
+    private fun createBitmapOnWhite(source: Bitmap): Bitmap {
+        val width = source.width
+        val height = source.height
+        val pixels = IntArray(width * height)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val a = Color.alpha(p)
+            val inv = 255 - a
+            val r = (Color.red(p) * a + 255 * inv + 127) / 255
+            val g = (Color.green(p) * a + 255 * inv + 127) / 255
+            val b = (Color.blue(p) * a + 255 * inv + 127) / 255
+            pixels[i] = Color.rgb(r, g, b)
         }
-
-        // Estimar el fondo únicamente desde pequeñas zonas de las cuatro esquinas.
-        // No se usa una regla general de "blancos/grises claros": esa regla borraba
-        // materiales blancos del producto (ropa, calzado, reflejos y detalles).
-        fun bucket(c:Int)=((Color.red(c)/20) shl 8) or ((Color.green(c)/20) shl 4) or (Color.blue(c)/20)
-        val patchW=maxOf(1,minOf(width/12,24))
-        val patchH=maxOf(1,minOf(height/12,24))
-        val cornerSamples=ArrayList<Int>()
-        fun sampleCorner(x0:Int,y0:Int){
-            for(y in y0 until minOf(height,y0+patchH)) for(x in x0 until minOf(width,x0+patchW)) cornerSamples.add(pixels[y*width+x])
-        }
-        sampleCorner(0,0); sampleCorner(maxOf(0,width-patchW),0)
-        sampleCorner(0,maxOf(0,height-patchH)); sampleCorner(maxOf(0,width-patchW),maxOf(0,height-patchH))
-        val counts=HashMap<Int,Int>()
-        for(c in cornerSamples) counts[bucket(c)]=(counts[bucket(c)]?:0)+1
-        val dominant=counts.maxByOrNull{it.value}?.key
-        val samples=cornerSamples.filter{dominant!=null&&bucket(it)==dominant}
-        fun median(v:List<Int>)=v.sorted().let{it[it.size/2]}
-        val bgR=if(samples.isNotEmpty())median(samples.map{Color.red(it)}) else 255
-        val bgG=if(samples.isNotEmpty())median(samples.map{Color.green(it)}) else 255
-        val bgB=if(samples.isNotEmpty())median(samples.map{Color.blue(it)}) else 255
-
-        // Umbral deliberadamente estrecho: solo color similar al fondo estimado.
-        // La eliminación se inicia desde las esquinas, no desde todos los bordes,
-        // para reducir el riesgo de borrar zonas del producto que toquen el marco.
-        fun isBackground(c:Int):Boolean{
-            val dr=Color.red(c)-bgR; val dg=Color.green(c)-bgG; val db=Color.blue(c)-bgB
-            return dr*dr+dg*dg+db*db<=42*42
-        }
-        val visited=BooleanArray(pixels.size)
-        val queue=IntArray(pixels.size)
-        var head=0; var tail=0
-        fun addSeed(index:Int){
-            if(index in pixels.indices&&!visited[index]&&isBackground(pixels[index])){
-                visited[index]=true;queue[tail++]=index
-            }
-        }
-        addSeed(0);addSeed(width-1);addSeed((height-1)*width);addSeed(height*width-1)
-        while(head<tail){
-            val index=queue[head++]
-            pixels[index]=Color.WHITE
-            val x=index%width;val y=index/width
-            if(x>0)addSeed(index-1)
-            if(x<width-1)addSeed(index+1)
-            if(y>0)addSeed(index-width)
-            if(y<height-1)addSeed(index+width)
-        }
-        return Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).apply{
-            setPixels(pixels,0,width,0,0,width,height)
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, width, 0, 0, width, height)
             setHasAlpha(false)
+        }
+    }
+
+    /** Decodifica el XObject y aplica su soft mask PDF (SMask) como alfa. */
+    private fun reconstruirPreviewConSoftMask(xo: PDImageXObject): Bitmap? {
+        var base: Bitmap? = null
+        var mask: Bitmap? = null
+        var scaledMask: Bitmap? = null
+        try {
+            base = xo.getOpaqueImage() ?: xo.image ?: return null
+            val softMask = xo.softMask
+            if (softMask == null) {
+                // Si PDFBox ya devuelve alfa, mantenerlo; en otro caso es opaca.
+                return base.copy(Bitmap.Config.ARGB_8888, false).also { base.recycle(); base = null }
+            }
+            mask = softMask.getOpaqueImage() ?: softMask.image ?: return base.copy(Bitmap.Config.ARGB_8888, false)
+            scaledMask = if (mask.width != base.width || mask.height != base.height) {
+                Bitmap.createScaledBitmap(mask, base.width, base.height, true)
+            } else mask
+            val basePixels = IntArray(base.width * base.height)
+            val maskPixels = IntArray(basePixels.size)
+            base.getPixels(basePixels, 0, base.width, 0, 0, base.width, base.height)
+            scaledMask.getPixels(maskPixels, 0, base.width, 0, 0, base.width, base.height)
+            for (i in basePixels.indices) {
+                val mp = maskPixels[i]
+                // Soft masks normally use DeviceGray. Luminance also handles a decoded
+                // RGB mask defensively; white means opaque and black means transparent.
+                var ma = (Color.red(mp) * 299 + Color.green(mp) * 587 + Color.blue(mp) * 114 + 500) / 1000
+                // El PDF puede definir un rango Decode invertido [1 0] para la máscara.
+                val decode = softMask.cosObject.getCOSArray(COSName.DECODE)
+                if (decode != null && decode.size() >= 2 && decode.getFloat(0) > decode.getFloat(1)) ma = 255 - ma
+                val bp = basePixels[i]
+                val oldAlpha = Color.alpha(bp)
+                val alpha = (oldAlpha * ma + 127) / 255
+                basePixels[i] = (alpha shl 24) or (bp and 0x00FFFFFF)
+            }
+            return Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888).apply {
+                setPixels(basePixels, 0, base.width, 0, 0, base.width, base.height)
+                setHasAlpha(true)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("CopiarAQ-PDF", "No se pudo reconstruir SMask", e)
+            return try { base?.copy(Bitmap.Config.ARGB_8888, false) } catch (_: Exception) { null }
+        } finally {
+            try { scaledMask?.recycle() } catch (_: Exception) {}
+            if (mask != null && mask !== scaledMask) try { mask.recycle() } catch (_: Exception) {}
+            try { base?.recycle() } catch (_: Exception) {}
         }
     }
 
