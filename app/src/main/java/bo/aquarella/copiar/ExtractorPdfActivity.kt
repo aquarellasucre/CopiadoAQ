@@ -226,7 +226,13 @@ class ExtractorPdfActivity : Activity() {
                             else -> {
                                 // Filtros PDF no producen un archivo PNG por sí solos.
                                 // Decodificar muestras y empaquetar PNG sin pérdida.
-                                val decoded = xo.image ?: continue
+                                val stream =
+                                    xo.createInputStream()
+                                
+                                val rawBytes =
+                                    stream.readBytes()
+                                
+                                stream.close() ?: continue
                                 val buffer = ByteArrayOutputStream()
                                 val ok = decoded.compress(Bitmap.CompressFormat.PNG, 100, buffer)
                                 if (!ok) throw Exception("No se pudo reconstruir PNG")
@@ -252,7 +258,22 @@ class ExtractorPdfActivity : Activity() {
                             val preview = File(work, "preview_${num}.png")
                             val decodedPreview = xo.image
                             if (decodedPreview != null) {
-                                FileOutputStream(preview).use { decodedPreview.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                                FileOutputStream(preview).use { when(ext){
+    "jpg","jpeg","png" -> {
+        dest.copyTo(
+            preview,
+            overwrite = true
+        )
+    }
+
+    else -> {
+        decodedPreview.compress(
+            Bitmap.CompressFormat.PNG,
+            100,
+            it
+        )
+    }
+} }
                             } else preview.writeBytes(byteArrayOf())
                             val meta = listOf(
                                 "PDF Image XObject",
@@ -318,7 +339,7 @@ class ExtractorPdfActivity : Activity() {
         val work=carpetaTrabajo?:return
         val pdf=File(work,"source.pdf")
         activityScope.launch{
-            val bitmap=withContext(Dispatchers.IO){try{PDDocument.load(pdf).use{doc->PDFRenderer(doc).renderImageWithDPI(pagina-1,150f)}}catch(_:Exception){null}}
+            val bitmap=withContext(Dispatchers.IO){try{PDDocument.load(pdf).use{doc->PDFRenderer(doc).renderImageWithDPI(pagina-1,220f)}}catch(_:Exception){null}}
             if(paginaFiltro==pagina){bitmapPaginaPreview=bitmap;previewPagina.setImageBitmap(bitmap);previewPagina.scaleX=1f;previewPagina.scaleY=1f;previewPagina.translationX=0f;previewPagina.translationY=0f;textoPreviewPagina.text=if(bitmap!=null)"Página $pagina · pellizca para zoom · toca para recorrer imágenes" else "No se pudo renderizar la página $pagina"}
         }
     }
@@ -357,7 +378,21 @@ class ExtractorPdfActivity : Activity() {
                                 if (item.extensionFlujo == "pdfraw") guardarTextoMedia(baseName + "_info.txt", item.metadatos)
                             } else errors.add("$fileName: MediaStore rechazó el guardado")
                         } else {
-                            val bm = BitmapFactory.decodeFile(item.preview.absolutePath)
+                            val sourceFile =
+    if (
+        item.extensionFlujo.equals("png", true) ||
+        item.extensionFlujo.equals("jpg", true) ||
+        item.extensionFlujo.equals("jpeg", true)
+    ) {
+        item.archivo
+    } else {
+        item.preview
+    }
+
+val bm =
+    BitmapFactory.decodeFile(
+        sourceFile.absolutePath
+    )
                                 ?: throw Exception("No se pudo abrir la vista previa")
                             val white = createBitmapOnWhite(bm)
                             val ok = guardarMedia(white, baseName + ".jpeg", "image/jpeg", true)
@@ -499,6 +534,6 @@ class ExtractorPdfActivity : Activity() {
     }
 
     private fun botones(enabled:Boolean){btnGuardarPng.isEnabled=enabled;btnGuardarJpg.isEnabled=enabled}
-    private fun guardarMedia(bitmap:Bitmap,filename:String,mime:String,jpg:Boolean):Boolean{val values=ContentValues().apply{put(MediaStore.Images.Media.DISPLAY_NAME,filename);put(MediaStore.Images.Media.MIME_TYPE,mime);put(MediaStore.Images.Media.RELATIVE_PATH,Environment.DIRECTORY_PICTURES+"/CopiarAQ PDF");put(MediaStore.Images.Media.IS_PENDING,1)};val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:return false;return try{val stream=contentResolver.openOutputStream(uri)?:throw Exception("No se pudo abrir el archivo de salida");val compressed=stream.use{bitmap.compress(if(jpg)Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,100,it)};if(!compressed)throw Exception("No se pudo codificar la imagen");values.clear();values.put(MediaStore.Images.Media.IS_PENDING,0);contentResolver.update(uri,values,null,null)>0}catch(e:Exception){contentResolver.delete(uri,null,null);false}}
+    private fun guardarMedia(bitmap:Bitmap,filename:String,mime:String,jpg:Boolean):Boolean{val values=ContentValues().apply{put(MediaStore.Images.Media.DISPLAY_NAME,filename);put(MediaStore.Images.Media.MIME_TYPE,mime);put(MediaStore.Images.Media.RELATIVE_PATH,Environment.DIRECTORY_PICTURES+"/CopiarAQ PDF");put(MediaStore.Images.Media.IS_PENDING,1)};val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:return false;return try{val stream=contentResolver.openOutputStream(uri)?:throw Exception("No se pudo abrir el archivo de salida");val compressed=stream.use{bitmap.compress(if(jpg)Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,92,it)};if(!compressed)throw Exception("No se pudo codificar la imagen");values.clear();values.put(MediaStore.Images.Media.IS_PENDING,0);contentResolver.update(uri,values,null,null)>0}catch(e:Exception){contentResolver.delete(uri,null,null);false}}
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
 }
