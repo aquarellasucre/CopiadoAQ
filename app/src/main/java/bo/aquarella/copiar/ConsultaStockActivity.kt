@@ -258,7 +258,8 @@ private fun construirPantalla() {
     val filaBusqueda = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), dp(2), dp(6), dp(2)) }
     articuloInput = EditText(this).apply {
         hint = "Código de artículo"; textSize = 14f; setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT; gravity = Gravity.CENTER_VERTICAL; minHeight = dp(42); setPadding(dp(12), 0, dp(12), 0)
-        background = GradientDrawable().apply { setColor(android.graphics.Color.WHITE); cornerRadius = dp(9).toFloat(); setStroke(dp(1), android.graphics.Color.rgb(210, 215, 220)) }
+        background = GradientDrawable().apply { setColor(android.graphics.Color.argb(252, 255, 255, 255)); cornerRadius = dp(9).toFloat(); setStroke(dp(1), android.graphics.Color.rgb(210, 215, 220)) }
+        elevation = dp(1).toFloat()
     }
     filaBusqueda.addView(articuloInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     filaBusqueda.addView(crearBoton("Pegar", 0f) {
@@ -373,7 +374,11 @@ private fun construirPantalla() {
     botonDescargarLiquidacion = crearBoton("↓ Descargar Liquidación PDF", 0f) { descargarLiquidacionDesdeWebView() }.apply {
         textSize = 13f
         visibility = View.GONE
-        elevation = dp(8).toFloat()
+        elevation = dp(3).toFloat()
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            setOutlineAmbientShadowColor(android.graphics.Color.argb(28, 0, 0, 0))
+            setOutlineSpotShadowColor(android.graphics.Color.argb(38, 0, 0, 0))
+        }
     }
     contenedorWeb.addView(botonDescargarLiquidacion, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP or Gravity.RIGHT).apply {
         setMargins(dp(10), dp(10), dp(10), dp(10))
@@ -390,7 +395,7 @@ private fun construirPantalla() {
     }
 
     drawerLayout = DrawerLayout(this).apply {
-        setScrimColor(0x99000000.toInt())
+        setScrimColor(0x66000000.toInt()) // Transparencia suave: evita oscurecer demasiado el contenido
         addView(contenido, DrawerLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(crearMenuLateral(), DrawerLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.MATCH_PARENT).apply { gravity = Gravity.LEFT })
     }
@@ -403,7 +408,7 @@ private fun crearMenuLateral(): View {
     val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(30), dp(12), dp(12)); background = GradientDrawable().apply { setColor(android.graphics.Color.WHITE) } }
     menu.addView(TextView(this).apply { text = "Copiar AQ"; textSize = 21f; setTypeface(null, Typeface.BOLD); setTextColor(android.graphics.Color.rgb(170, 35, 45)); setPadding(0, 0, 0, dp(22)) })
     fun item(titulo: String, subtitulo: String, accion: () -> Unit) {
-        val fila = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(8), dp(12)); background = GradientDrawable().apply { setColor(android.graphics.Color.WHITE); cornerRadius = dp(10).toFloat() }; setOnClickListener { drawerLayout.closeDrawer(Gravity.LEFT); accion() } }
+        val fila = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(8), dp(12)); background = GradientDrawable().apply { setColor(android.graphics.Color.argb(248, 255, 255, 255)); cornerRadius = dp(10).toFloat() }; elevation = dp(2).toFloat(); if (android.os.Build.VERSION.SDK_INT >= 28) { setOutlineAmbientShadowColor(android.graphics.Color.argb(18, 0, 0, 0)); setOutlineSpotShadowColor(android.graphics.Color.argb(26, 0, 0, 0)) }; setOnClickListener { drawerLayout.closeDrawer(Gravity.LEFT); accion() } }
         fila.addView(TextView(this).apply { text = titulo; textSize = 16f; setTextColor(android.graphics.Color.rgb(45, 50, 56)) })
         fila.addView(TextView(this).apply { text = subtitulo; textSize = 12f; setTextColor(android.graphics.Color.GRAY); setPadding(0, dp(3), 0, 0) })
         menu.addView(fila, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -834,7 +839,7 @@ private fun crearResumenSemana(): LinearLayout {
         gravity = Gravity.CENTER
         setPadding(dp(4), 0, dp(4), 0)
         background = GradientDrawable().apply {
-            setColor(android.graphics.Color.rgb(240, 248, 243))
+            setColor(android.graphics.Color.argb(238, 240, 248, 243))
             cornerRadius = dp(4).toFloat()
             setStroke(
                 dp(1),
@@ -861,6 +866,11 @@ private fun crearResumenSemana(): LinearLayout {
         Button(this).apply {
             text = texto
             isAllCaps = false
+            elevation = dp(2).toFloat()
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                setOutlineAmbientShadowColor(android.graphics.Color.argb(18, 0, 0, 0))
+                setOutlineSpotShadowColor(android.graphics.Color.argb(28, 0, 0, 0))
+            }
             setOnClickListener { accion() }
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, peso)
         }
@@ -1632,7 +1642,7 @@ val precioMostrar = if (precio.startsWith("Bs", true)) {
         ellipsize = android.text.TextUtils.TruncateAt.END
         setPadding(dp(8), dp(3), dp(8), dp(3))
         background = GradientDrawable().apply {
-            setColor(android.graphics.Color.rgb(239, 245, 250))
+            setColor(android.graphics.Color.argb(238, 239, 245, 250))
             cornerRadius = dp(5).toFloat()
             setStroke(dp(1), android.graphics.Color.rgb(205, 220, 235))
         }

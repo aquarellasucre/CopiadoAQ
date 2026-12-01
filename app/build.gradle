@@ -57,10 +57,6 @@ dependencies {
     implementation 'androidx.core:core:1.15.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
     // Extracción de imágenes incrustadas en PDF, procesada localmente en el dispositivo.
-    // MuPDF nativo: motor de renderizado y extracción de texto del PDF.
-    implementation 'com.artifex.mupdf:fitz:1.28.5'
-    // PDFBox se mantiene temporalmente para el recorrido de recursos/XObjects
-    // mientras se termina de validar la extracción de bytes nativos MuPDF.
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
     implementation 'androidx.security:security-crypto:1.1.0-alpha06'

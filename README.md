@@ -195,10 +195,3 @@ Se añadió `ExtractorPdfActivity`, accesible desde Plantillas de mensajes media
 - El PDF y los temporales permanecen en la caché local de la app. No hay transmisión ni uso de Internet en este módulo.
 
 Limitación inicial: los PDF que dibujan productos mediante vectores, recortes de página o imágenes no incrustadas como XObject no se detectan en este MVP; el siguiente paso sería incorporar renderizado de páginas y recorte manual/inteligente.
-
-
-## Motor PDF MuPDF (integración inicial)
-
-El módulo Extractor PDF incorpora MuPDF 1.28.5 (`com.artifex.mupdf:fitz`) para renderizar páginas y extraer texto, procesado localmente en Android. La extracción de imágenes XObject continúa temporalmente con PDFBox mientras se valida la extracción nativa de bytes y máscaras en MuPDF.
-
-**Licencia:** MuPDF se distribuye bajo AGPL-3.0 o licencia comercial de Artifex. Si se distribuye Copiar AQ bajo la licencia AGPL, deben publicarse las fuentes completas de la aplicación y cumplir sus condiciones; para una distribución propietaria se requiere licencia comercial.
