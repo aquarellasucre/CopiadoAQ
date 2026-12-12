@@ -118,6 +118,15 @@ class PlantillasActivity : Activity() {
         }
         principal.addView(extractorPdf)
 
+        val ouoBypass = Button(this).apply {
+            text = "Saltar publicidad OUO"
+            isAllCaps = false
+            setOnClickListener {
+                startActivity(android.content.Intent(this@PlantillasActivity, OuoBypassActivity::class.java))
+            }
+        }
+        principal.addView(ouoBypass)
+
         val categorias = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
