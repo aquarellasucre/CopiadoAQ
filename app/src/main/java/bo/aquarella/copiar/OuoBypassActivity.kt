@@ -133,7 +133,7 @@ class OuoBypassActivity : Activity() {
         })
         entrada = EditText(this).apply {
             hint = "https://ouo.press/..."
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             setTextColor(Color.BLACK)
             setPadding(dp(10), dp(8), dp(10), dp(8))
