@@ -42,9 +42,8 @@
             </intent-filter>
 
         </activity>
-            
-        <activity android:name=".OuoBypassActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
-        <activity android:name=".TareasActivity" android:exported="false" />
+
+<activity android:name=".TareasActivity" android:exported="false" />
         <activity android:name=".ExtractorPdfActivity" android:exported="false" />
         <receiver android:name=".TareaAlarmReceiver" android:exported="false" />
 
