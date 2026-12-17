@@ -72,52 +72,6 @@ class PlantillasActivity : Activity() {
 
         principal.addView(subtitulo)
 
-        val registrarPedido = Button(this).apply {
-            text = "Registrar Pedido (pruebas)"
-            isAllCaps = false
-            setOnClickListener {
-                startActivity(
-                    android.content.Intent(
-                        this@PlantillasActivity,
-                        RegistroPedidoActivity::class.java
-                    )
-                )
-            }
-        }
-        principal.addView(registrarPedido)
-
-        val consultaStock = Button(this).apply {
-            text = "Consultar stock Aquarella"
-            isAllCaps = false
-            setOnClickListener {
-                startActivity(
-                    android.content.Intent(
-                        this@PlantillasActivity,
-                        ConsultaStockActivity::class.java
-                    )
-                )
-            }
-        }
-        principal.addView(consultaStock)
-
-        val tareas = Button(this).apply {
-            text = "Lista de tareas diarias"
-            isAllCaps = false
-            setOnClickListener {
-                startActivity(android.content.Intent(this@PlantillasActivity, TareasActivity::class.java))
-            }
-        }
-        principal.addView(tareas)
-
-        val extractorPdf = Button(this).apply {
-            text = "Extraer imágenes de PDF (offline)"
-            isAllCaps = false
-            setOnClickListener {
-                startActivity(android.content.Intent(this@PlantillasActivity, ExtractorPdfActivity::class.java))
-            }
-        }
-        principal.addView(extractorPdf)
-
         val categorias = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }

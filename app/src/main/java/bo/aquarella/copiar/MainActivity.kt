@@ -16,6 +16,18 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.widget.Toast
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -127,15 +139,192 @@ override fun onActivityResult(
                 if (!text.isNullOrEmpty()) {
                 copyText(text)
                 } else if (sourceIntent?.data == null) {
-                    startActivity(
-                        Intent(this, PlantillasActivity::class.java)
-                    )
-                    finish()
+                    mostrarMenuInicio()
                 } else {
                     finish()
                 }
             }
         }
+    }
+
+
+    // MENÚ PRINCIPAL DE MÓDULOS
+    private fun mostrarMenuInicio() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+
+        fun dp(value: Int): Int =
+            (value * resources.displayMetrics.density).toInt()
+
+        val fondo = Color.rgb(247, 248, 250)
+        val principal = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(fondo)
+            clipToPadding = false
+        }
+
+        // Los insets mantienen todo el contenido entre las barras del sistema.
+        ViewCompat.setOnApplyWindowInsetsListener(principal) { view, insets ->
+            val barras = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(
+                barras.left + dp(18),
+                barras.top + dp(14),
+                barras.right + dp(18),
+                barras.bottom + dp(12)
+            )
+            insets
+        }
+
+        val encabezado = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(18))
+        }
+
+        val titulo = TextView(this).apply {
+            text = "Copiar AQ"
+            textSize = 27f
+            setTextColor(Color.rgb(35, 43, 55))
+            setTypeface(null, Typeface.BOLD)
+        }
+        encabezado.addView(titulo)
+
+        val subtitulo = TextView(this).apply {
+            text = "Selecciona el módulo que deseas utilizar"
+            textSize = 14f
+            setTextColor(Color.rgb(105, 113, 125))
+            setPadding(0, dp(4), 0, 0)
+        }
+        encabezado.addView(subtitulo)
+        principal.addView(encabezado)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+        }
+        val contenido = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(4))
+        }
+
+        data class Modulo(
+            val nombre: String,
+            val icono: String,
+            val descripcion: String,
+            val destino: Class<out Activity>
+        )
+
+        val modulos = listOf(
+            Modulo("Crear pedido", "🧾", "Registrar pedidos", RegistroPedidoActivity::class.java),
+            Modulo("Consultar stock", "📦", "Disponibilidad Aquarella", ConsultaStockActivity::class.java),
+            Modulo("Plantillas de mensajes", "💬", "Administrar mensajes", PlantillasActivity::class.java),
+            Modulo("Tareas", "🗓️", "Organizar actividades", TareasActivity::class.java),
+            Modulo("Extractor PDF", "🖼️", "Extraer imágenes sin internet", ExtractorPdfActivity::class.java)
+        )
+
+        modulos.chunked(2).forEach { filaModulos ->
+            val fila = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+            }
+
+            filaModulos.forEach { modulo ->
+                val tarjeta = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(13), dp(8), dp(12))
+                    background = GradientDrawable().apply {
+                        setColor(Color.WHITE)
+                        cornerRadius = dp(15).toFloat()
+                        setStroke(dp(1), Color.rgb(232, 235, 239))
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    elevation = dp(2).toFloat()
+                    setOnClickListener {
+                        startActivity(Intent(this@MainActivity, modulo.destino))
+                    }
+                }
+
+                val icono = TextView(this).apply {
+                    text = modulo.icono
+                    textSize = 31f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = true
+                }
+                tarjeta.addView(icono)
+
+                val nombre = TextView(this).apply {
+                    text = modulo.nombre
+                    textSize = 14f
+                    setTextColor(Color.rgb(39, 48, 61))
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    setPadding(0, dp(5), 0, 0)
+                }
+                tarjeta.addView(nombre)
+
+                val descripcion = TextView(this).apply {
+                    text = modulo.descripcion
+                    textSize = 11f
+                    setTextColor(Color.rgb(112, 120, 132))
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    setPadding(0, dp(3), 0, 0)
+                }
+                tarjeta.addView(descripcion)
+
+                val params = LinearLayout.LayoutParams(
+                    0,
+                    dp(118),
+                    1f
+                ).apply {
+                    marginEnd = dp(7)
+                    bottomMargin = dp(12)
+                }
+                fila.addView(tarjeta, params)
+            }
+
+            if (filaModulos.size == 1) {
+                // Mantiene la última tarjeta alineada con la primera columna.
+                fila.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            } else {
+                // Separación constante entre las dos tarjetas.
+                fila.getChildAt(0).let { primera ->
+                    (primera.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7)
+                }
+                fila.getChildAt(1).let { segunda ->
+                    (segunda.layoutParams as LinearLayout.LayoutParams).marginStart = dp(7)
+                    (segunda.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+                }
+            }
+
+            contenido.addView(
+                fila,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        scroll.addView(contenido)
+        principal.addView(
+            scroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        setContentView(principal)
+        ViewCompat.requestApplyInsets(principal)
     }
 
     // MÓDULO 1: COPIADO ACTUAL
